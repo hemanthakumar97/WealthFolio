@@ -1336,6 +1336,7 @@ function NotificationsTab() {
   const [moverEnabled, setMoverEnabled] = useState(false);
   const [moverThreshold, setMoverThreshold] = useState(3);
   const [athEnabled, setAthEnabled] = useState(false);
+  const [athMinIncreasePct, setAthMinIncreasePct] = useState(5);
   const [ltcgEnabled, setLtcgEnabled] = useState(false);
   const [ltcgPct, setLtcgPct] = useState(80);
   const [moodEnabled, setMoodEnabled] = useState(false);
@@ -1350,6 +1351,7 @@ function NotificationsTab() {
     setMoverEnabled(data.mover_alert_enabled ?? false);
     setMoverThreshold(data.mover_threshold ?? 3);
     setAthEnabled(data.ath_alert_enabled ?? false);
+    setAthMinIncreasePct(Math.max(data.ath_min_increase_pct ?? 5, 5));
     setLtcgEnabled(data.ltcg_alert_enabled ?? false);
     setLtcgPct(data.ltcg_threshold_pct ?? 80);
     setMoodEnabled(data.mood_alert_enabled ?? false);
@@ -1375,6 +1377,7 @@ function NotificationsTab() {
       mover_alert_enabled: moverEnabled,
       mover_threshold: moverThreshold,
       ath_alert_enabled: athEnabled,
+      ath_min_increase_pct: athMinIncreasePct,
       ltcg_alert_enabled: ltcgEnabled,
       ltcg_threshold_pct: ltcgPct,
       mood_alert_enabled: moodEnabled,
@@ -1518,6 +1521,16 @@ function NotificationsTab() {
                 min: 1, max: 20,
               },
               {
+                label: 'All-time high profit 🏆',
+                desc: 'Celebrate when total profit beats its prior peak by at least',
+                enabled: athEnabled,
+                setEnabled: setAthEnabled,
+                threshold: athMinIncreasePct,
+                setThreshold: (v: number) => setAthMinIncreasePct(v),
+                unit: '%',
+                min: 5, max: 20,
+              },
+              {
                 label: 'LTCG tax milestone',
                 desc: 'Alert when unrealised LTCG exceeds',
                 enabled: ltcgEnabled,
@@ -1559,7 +1572,6 @@ function NotificationsTab() {
               </div>
             ))}
             {[
-              { label: 'Portfolio all-time high 🏆', desc: 'Celebrate when your portfolio sets a new ATH', enabled: athEnabled, setEnabled: setAthEnabled },
               { label: 'Market mood extremes 😱🤑', desc: 'Alert on Extreme Fear (buy opportunity) or Extreme Greed (caution)', enabled: moodEnabled, setEnabled: setMoodEnabled },
               { label: 'Transaction imported 📩', desc: 'Notify when a BUY or SELL is auto-imported from Gmail', enabled: transactionAlertEnabled, setEnabled: setTransactionAlertEnabled },
             ].map((item) => (

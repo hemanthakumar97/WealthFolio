@@ -23,6 +23,7 @@ type DiscordSettings struct {
 	MoverAlertEnabled       bool    `json:"mover_alert_enabled"`
 	MoverThreshold          float64 `json:"mover_threshold"` // single-day % drop, default 3
 	ATHAlertEnabled         bool    `json:"ath_alert_enabled"`
+	ATHMinIncreasePct       float64 `json:"ath_min_increase_pct"` // min % above previous peak profit to count as new ATH, default 5
 	LTCGAlertEnabled        bool    `json:"ltcg_alert_enabled"`
 	LTCGThresholdPct        float64 `json:"ltcg_threshold_pct"` // % of ₹1.25L to alert at, default 80
 	MoodAlertEnabled        bool    `json:"mood_alert_enabled"`
@@ -68,6 +69,7 @@ func (s *DiscordService) GetSettings(ctx context.Context) (*DiscordSettings, err
 		DrawdownThreshold:    10.0,
 		MoverThreshold:       3.0,
 		LTCGThresholdPct:     80.0,
+		ATHMinIncreasePct:    5.0,
 	}
 	for rows.Next() {
 		var k, v string
@@ -95,6 +97,8 @@ func (s *DiscordService) GetSettings(ctx context.Context) (*DiscordSettings, err
 			pf(&cfg.MoverThreshold)
 		case "discord_ath_alert_enabled":
 			cfg.ATHAlertEnabled = v == "true"
+		case "discord_ath_min_increase_pct":
+			pf(&cfg.ATHMinIncreasePct)
 		case "discord_ltcg_alert_enabled":
 			cfg.LTCGAlertEnabled = v == "true"
 		case "discord_ltcg_threshold_pct":
@@ -104,6 +108,9 @@ func (s *DiscordService) GetSettings(ctx context.Context) (*DiscordSettings, err
 		case "discord_transaction_alert_enabled":
 			cfg.TransactionAlertEnabled = v == "true"
 		}
+	}
+	if cfg.ATHMinIncreasePct < 5 {
+		cfg.ATHMinIncreasePct = 5
 	}
 	return cfg, rows.Err()
 }
@@ -129,7 +136,8 @@ func (s *DiscordService) SaveSettings(ctx context.Context, cfg *DiscordSettings)
 			('discord_ltcg_alert_enabled',     $7, NOW()),
 			('discord_ltcg_threshold_pct',     $8, NOW()),
 			('discord_mood_alert_enabled',     $9, NOW()),
-			('discord_transaction_alert_enabled', $10, NOW())
+			('discord_transaction_alert_enabled', $10, NOW()),
+			('discord_ath_min_increase_pct',   $11, NOW())
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
 	`,
 		b(cfg.Enabled), b(cfg.DrawdownAlertEnabled), f(cfg.DrawdownThreshold),
@@ -138,6 +146,7 @@ func (s *DiscordService) SaveSettings(ctx context.Context, cfg *DiscordSettings)
 		b(cfg.LTCGAlertEnabled), f(cfg.LTCGThresholdPct),
 		b(cfg.MoodAlertEnabled),
 		b(cfg.TransactionAlertEnabled),
+		f(cfg.ATHMinIncreasePct),
 	)
 	if err != nil {
 		return err
@@ -292,7 +301,7 @@ func (s *DiscordService) SendAllTestAlerts(ctx context.Context) error {
 		// ATH
 		{
 			Title:       "🏆 Portfolio All-Time High!",
-			Description: "Your portfolio just set a **new all-time high** of ₹18,92,500 (previous: ₹18,45,000). 🎉",
+			Description: "Your portfolio just booked a **new all-time high profit** of ₹4,12,500 (previous: ₹3,95,000). 🎉",
 			Color:       3066993,
 			Timestamp:   now,
 			Footer:      footer,
@@ -542,12 +551,47 @@ func (s *DiscordService) CheckAllAlerts(ctx context.Context) error {
 			slog.Error("LTCG alert", "err", err)
 		}
 	}
-	if cfg.MoodAlertEnabled {
-		if err := s.checkMarketMood(ctx, cfg); err != nil {
-			slog.Error("market mood alert", "err", err)
+	return nil
+}
+
+// CheckMarketMoodAlert refreshes and evaluates the MMI during either Indian or
+// US cash-market hours. Other alerts remain part of the daily snapshot job.
+func (s *DiscordService) CheckMarketMoodAlert(ctx context.Context, now time.Time) error {
+	if !marketOpen(now) {
+		return nil
+	}
+	cfg, err := s.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled || !cfg.MoodAlertEnabled || cfg.WebhookURL == "" {
+		return nil
+	}
+	if _, err := NewTickertapeService(s.pool).Refresh(ctx); err != nil {
+		return err
+	}
+	return s.checkMarketMood(ctx, cfg)
+}
+
+func marketOpen(now time.Time) bool {
+	india := now.In(ist())
+	if india.Weekday() >= time.Monday && india.Weekday() <= time.Friday {
+		minute := india.Hour()*60 + india.Minute()
+		if minute >= 9*60+15 && minute < 15*60+30 {
+			return true
 		}
 	}
-	return nil
+
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		return false
+	}
+	us := now.In(newYork)
+	if us.Weekday() < time.Monday || us.Weekday() > time.Friday {
+		return false
+	}
+	minute := us.Hour()*60 + us.Minute()
+	return minute >= 9*60+30 && minute < 16*60
 }
 
 // checkBigMovers alerts when any active holding drops or rises > MoverThreshold% in one day.
@@ -619,20 +663,29 @@ func (s *DiscordService) checkBigMovers(ctx context.Context, cfg *DiscordSetting
 	return s.sendWebhook(cfg.WebhookURL, discordPayload{Embeds: embeds})
 }
 
-// checkATH alerts once when the portfolio sets a new all-time high today.
+// checkATH alerts once when the portfolio's total profit sets a new all-time
+// high today, beating the previous peak by at least cfg.ATHMinIncreasePct
+// (so trivial moves like +₹10 don't fire an alert every day).
 func (s *DiscordService) checkATH(ctx context.Context, cfg *DiscordSettings) error {
-	var todayValue, historicMax float64
+	var todayProfit, historicMax float64
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			(SELECT total_value FROM portfolio_snapshots ORDER BY snapshot_date DESC LIMIT 1),
-			(SELECT MAX(total_value) FROM portfolio_snapshots WHERE snapshot_date < CURRENT_DATE)
-	`).Scan(&todayValue, &historicMax)
-	if err != nil || todayValue == 0 {
+			(SELECT total_profit FROM portfolio_snapshots ORDER BY snapshot_date DESC LIMIT 1),
+			(SELECT MAX(total_profit) FROM portfolio_snapshots WHERE snapshot_date < CURRENT_DATE)
+	`).Scan(&todayProfit, &historicMax)
+	if err != nil || todayProfit == 0 {
 		return nil
 	}
 
-	if todayValue <= historicMax {
-		return nil // not a new ATH
+	minIncreasePct := cfg.ATHMinIncreasePct
+	if minIncreasePct < 5 {
+		minIncreasePct = 5.0
+	}
+	if historicMax > 0 && !meaningfulATHProfit(todayProfit, historicMax, minIncreasePct) {
+		return nil // not a meaningful new ATH
+	}
+	if historicMax <= 0 && todayProfit <= historicMax {
+		return nil // no prior peak and no profit to celebrate
 	}
 
 	// Check cooldown: only alert once per day for ATH.
@@ -649,14 +702,21 @@ func (s *DiscordService) checkATH(ctx context.Context, cfg *DiscordSettings) err
 		Embeds: []discordEmbed{{
 			Title: "🏆 Portfolio All-Time High!",
 			Description: fmt.Sprintf(
-				"Your portfolio just set a **new all-time high** of ₹%.2f (previous: ₹%.2f). 🎉",
-				todayValue, historicMax,
+				"Your portfolio just booked a **new all-time high profit** of ₹%.2f (previous: ₹%.2f). 🎉",
+				todayProfit, historicMax,
 			),
 			Color:     3066993,
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 			Footer:    footer,
 		}},
 	})
+}
+
+func meaningfulATHProfit(todayProfit, historicMax, minIncreasePct float64) bool {
+	if minIncreasePct < 5 {
+		minIncreasePct = 5
+	}
+	return todayProfit >= historicMax*(1+minIncreasePct/100)
 }
 
 // checkLTCG alerts when estimated unrealized LTCG exceeds LTCGThresholdPct of ₹1.25L.
@@ -728,9 +788,9 @@ func (s *DiscordService) checkMarketMood(ctx context.Context, cfg *DiscordSettin
 	var mmiValue float64
 	var mmiMood string
 	err := s.pool.QueryRow(ctx, `
-		SELECT (cache_value->>'value')::float, cache_value->>'mood'
-		FROM market_cache WHERE cache_key = 'mmi_now'
-	`).Scan(&mmiValue, &mmiMood)
+		SELECT (cache_value->'data'->>'value')::float, cache_value->'data'->>'mood'
+		FROM market_cache WHERE cache_key = $1
+	`, mmiCacheKey).Scan(&mmiValue, &mmiMood)
 	if err != nil || (mmiMood != "Extreme Fear" && mmiMood != "Extreme Greed") {
 		return nil
 	}

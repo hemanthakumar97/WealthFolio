@@ -30,6 +30,7 @@ type discordSettingsResponse struct {
 	MoverAlertEnabled bool    `json:"mover_alert_enabled"`
 	MoverThreshold    float64 `json:"mover_threshold"`
 	ATHAlertEnabled   bool    `json:"ath_alert_enabled"`
+	ATHMinIncreasePct float64 `json:"ath_min_increase_pct"`
 	LTCGAlertEnabled  bool    `json:"ltcg_alert_enabled"`
 	LTCGThresholdPct  float64 `json:"ltcg_threshold_pct"`
 	MoodAlertEnabled  bool    `json:"mood_alert_enabled"`
@@ -44,6 +45,7 @@ type discordSettingsPutRequest struct {
 	MoverAlertEnabled bool    `json:"mover_alert_enabled"`
 	MoverThreshold    float64 `json:"mover_threshold"`
 	ATHAlertEnabled   bool    `json:"ath_alert_enabled"`
+	ATHMinIncreasePct float64 `json:"ath_min_increase_pct"`
 	LTCGAlertEnabled  bool    `json:"ltcg_alert_enabled"`
 	LTCGThresholdPct  float64 `json:"ltcg_threshold_pct"`
 	MoodAlertEnabled  bool    `json:"mood_alert_enabled"`
@@ -68,6 +70,9 @@ func (h *DiscordSettingsHandler) Put(w http.ResponseWriter, r *http.Request) {
 	if req.DrawdownThreshold <= 0 || req.DrawdownThreshold > 100 {
 		req.DrawdownThreshold = 10.0
 	}
+	if req.ATHMinIncreasePct < 5 || req.ATHMinIncreasePct > 100 {
+		req.ATHMinIncreasePct = 5.0
+	}
 
 	cfg := &services.DiscordSettings{
 		WebhookURL:           req.WebhookURL,
@@ -77,6 +82,7 @@ func (h *DiscordSettingsHandler) Put(w http.ResponseWriter, r *http.Request) {
 		MoverAlertEnabled:    req.MoverAlertEnabled,
 		MoverThreshold:       req.MoverThreshold,
 		ATHAlertEnabled:      req.ATHAlertEnabled,
+		ATHMinIncreasePct:    req.ATHMinIncreasePct,
 		LTCGAlertEnabled:     req.LTCGAlertEnabled,
 		LTCGThresholdPct:     req.LTCGThresholdPct,
 		MoodAlertEnabled:     req.MoodAlertEnabled,
@@ -128,6 +134,10 @@ func toDiscordResponse(cfg *services.DiscordSettings) discordSettingsResponse {
 	if lp == 0 {
 		lp = 80.0
 	}
+	ath := cfg.ATHMinIncreasePct
+	if ath < 5 {
+		ath = 5.0
+	}
 	return discordSettingsResponse{
 		MaskedURL:            masked,
 		Enabled:              cfg.Enabled,
@@ -136,9 +146,10 @@ func toDiscordResponse(cfg *services.DiscordSettings) discordSettingsResponse {
 		Configured:           cfg.WebhookURL != "",
 		MoverAlertEnabled:    cfg.MoverAlertEnabled,
 		MoverThreshold:       mt,
-		ATHAlertEnabled:   cfg.ATHAlertEnabled,
-		LTCGAlertEnabled:  cfg.LTCGAlertEnabled,
-		LTCGThresholdPct:  lp,
-		MoodAlertEnabled:  cfg.MoodAlertEnabled,
+		ATHAlertEnabled:      cfg.ATHAlertEnabled,
+		ATHMinIncreasePct:    ath,
+		LTCGAlertEnabled:     cfg.LTCGAlertEnabled,
+		LTCGThresholdPct:     lp,
+		MoodAlertEnabled:     cfg.MoodAlertEnabled,
 	}
 }

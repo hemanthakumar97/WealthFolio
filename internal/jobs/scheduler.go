@@ -60,6 +60,21 @@ func (sched *Scheduler) Register(snapshotHour, marketMoodHour int, gmailWatcherH
 		return err
 	}
 
+	// Evaluate fresh market mood every 15 minutes while either the Indian or US
+	// cash market is open. Drawdown, LTCG, movers, and ATH remain daily below.
+	if _, err := sched.s.NewJob(
+		gocron.CronJob("*/15 * * * *", false),
+		gocron.NewTask(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := services.NewDiscordService(pool).CheckMarketMoodAlert(ctx, time.Now()); err != nil {
+				slog.Error("market mood alert job", "err", err)
+			}
+		}),
+	); err != nil {
+		return err
+	}
+
 	// Daily snapshot at configurable hour.
 	cronExpr := formatCron(snapshotHour)
 	if _, err := sched.s.NewJob(
