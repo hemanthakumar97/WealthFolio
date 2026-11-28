@@ -27,13 +27,14 @@ type discordSettingsResponse struct {
 	DrawdownThreshold    float64 `json:"drawdown_threshold"`
 	Configured           bool    `json:"configured"`
 	// Additional alert types
-	MoverAlertEnabled bool    `json:"mover_alert_enabled"`
-	MoverThreshold    float64 `json:"mover_threshold"`
-	ATHAlertEnabled   bool    `json:"ath_alert_enabled"`
-	ATHMinIncreasePct float64 `json:"ath_min_increase_pct"`
-	LTCGAlertEnabled  bool    `json:"ltcg_alert_enabled"`
-	LTCGThresholdPct  float64 `json:"ltcg_threshold_pct"`
-	MoodAlertEnabled  bool    `json:"mood_alert_enabled"`
+	MoverAlertEnabled       bool    `json:"mover_alert_enabled"`
+	MoverThreshold          float64 `json:"mover_threshold"`
+	ATHAlertEnabled         bool    `json:"ath_alert_enabled"`
+	ATHMinIncreasePct       float64 `json:"ath_min_increase_pct"`
+	LTCGAlertEnabled        bool    `json:"ltcg_alert_enabled"`
+	LTCGThresholdPct        float64 `json:"ltcg_threshold_pct"`
+	MoodAlertEnabled        bool    `json:"mood_alert_enabled"`
+	TransactionAlertEnabled bool    `json:"transaction_alert_enabled"`
 }
 
 type discordSettingsPutRequest struct {
@@ -42,13 +43,14 @@ type discordSettingsPutRequest struct {
 	DrawdownAlertEnabled bool    `json:"drawdown_alert_enabled"`
 	DrawdownThreshold    float64 `json:"drawdown_threshold"`
 	// Additional alert types
-	MoverAlertEnabled bool    `json:"mover_alert_enabled"`
-	MoverThreshold    float64 `json:"mover_threshold"`
-	ATHAlertEnabled   bool    `json:"ath_alert_enabled"`
-	ATHMinIncreasePct float64 `json:"ath_min_increase_pct"`
-	LTCGAlertEnabled  bool    `json:"ltcg_alert_enabled"`
-	LTCGThresholdPct  float64 `json:"ltcg_threshold_pct"`
-	MoodAlertEnabled  bool    `json:"mood_alert_enabled"`
+	MoverAlertEnabled       bool    `json:"mover_alert_enabled"`
+	MoverThreshold          float64 `json:"mover_threshold"`
+	ATHAlertEnabled         bool    `json:"ath_alert_enabled"`
+	ATHMinIncreasePct       float64 `json:"ath_min_increase_pct"`
+	LTCGAlertEnabled        bool    `json:"ltcg_alert_enabled"`
+	LTCGThresholdPct        float64 `json:"ltcg_threshold_pct"`
+	MoodAlertEnabled        bool    `json:"mood_alert_enabled"`
+	TransactionAlertEnabled bool    `json:"transaction_alert_enabled"`
 }
 
 func (h *DiscordSettingsHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -75,17 +77,18 @@ func (h *DiscordSettingsHandler) Put(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := &services.DiscordSettings{
-		WebhookURL:           req.WebhookURL,
-		Enabled:              req.Enabled,
-		DrawdownAlertEnabled: req.DrawdownAlertEnabled,
-		DrawdownThreshold:    req.DrawdownThreshold,
-		MoverAlertEnabled:    req.MoverAlertEnabled,
-		MoverThreshold:       req.MoverThreshold,
-		ATHAlertEnabled:      req.ATHAlertEnabled,
-		ATHMinIncreasePct:    req.ATHMinIncreasePct,
-		LTCGAlertEnabled:     req.LTCGAlertEnabled,
-		LTCGThresholdPct:     req.LTCGThresholdPct,
-		MoodAlertEnabled:     req.MoodAlertEnabled,
+		WebhookURL:              req.WebhookURL,
+		Enabled:                 req.Enabled,
+		DrawdownAlertEnabled:    req.DrawdownAlertEnabled,
+		DrawdownThreshold:       req.DrawdownThreshold,
+		MoverAlertEnabled:       req.MoverAlertEnabled,
+		MoverThreshold:          req.MoverThreshold,
+		ATHAlertEnabled:         req.ATHAlertEnabled,
+		ATHMinIncreasePct:       req.ATHMinIncreasePct,
+		LTCGAlertEnabled:        req.LTCGAlertEnabled,
+		LTCGThresholdPct:        req.LTCGThresholdPct,
+		MoodAlertEnabled:        req.MoodAlertEnabled,
+		TransactionAlertEnabled: req.TransactionAlertEnabled,
 	}
 	if err := h.svc.SaveSettings(r.Context(), cfg); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -139,17 +142,18 @@ func toDiscordResponse(cfg *services.DiscordSettings) discordSettingsResponse {
 		ath = 5.0
 	}
 	return discordSettingsResponse{
-		MaskedURL:            masked,
-		Enabled:              cfg.Enabled,
-		DrawdownAlertEnabled: cfg.DrawdownAlertEnabled,
-		DrawdownThreshold:    cfg.DrawdownThreshold,
-		Configured:           cfg.WebhookURL != "",
-		MoverAlertEnabled:    cfg.MoverAlertEnabled,
-		MoverThreshold:       mt,
-		ATHAlertEnabled:      cfg.ATHAlertEnabled,
-		ATHMinIncreasePct:    ath,
-		LTCGAlertEnabled:     cfg.LTCGAlertEnabled,
-		LTCGThresholdPct:     lp,
-		MoodAlertEnabled:     cfg.MoodAlertEnabled,
+		MaskedURL:               masked,
+		Enabled:                 cfg.Enabled,
+		DrawdownAlertEnabled:    cfg.DrawdownAlertEnabled,
+		DrawdownThreshold:       cfg.DrawdownThreshold,
+		Configured:              cfg.WebhookURL != "",
+		MoverAlertEnabled:       cfg.MoverAlertEnabled,
+		MoverThreshold:          mt,
+		ATHAlertEnabled:         cfg.ATHAlertEnabled,
+		ATHMinIncreasePct:       ath,
+		LTCGAlertEnabled:        cfg.LTCGAlertEnabled,
+		LTCGThresholdPct:        lp,
+		MoodAlertEnabled:        cfg.MoodAlertEnabled,
+		TransactionAlertEnabled: cfg.TransactionAlertEnabled,
 	}
 }
