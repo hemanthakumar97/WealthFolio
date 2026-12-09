@@ -172,6 +172,7 @@ func NewRouter(deps Deps) http.Handler {
 
 			emailRulesH := NewEmailRulesHandler(deps.Pool)
 			r.Post("/gmail/test", gmailH.TestRun)
+			r.Post("/gmail/sync", gmailH.Sync)
 
 			r.Route("/settings", func(r chi.Router) {
 				r.Get("/gmail", gmailH.Status)

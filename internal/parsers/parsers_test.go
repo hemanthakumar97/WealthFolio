@@ -140,3 +140,29 @@ func TestIndMoneyOrderEmailInstrumentName(t *testing.T) {
 		})
 	}
 }
+
+func TestGrowwRedemptionEmail(t *testing.T) {
+	bodies := map[string]string{
+		"table": `<table><tr><td>FUND NAME</td><td>Nippon India Small Cap
+   Fund Direct Growth</td></tr><tr><td>AMOUNT</td><td>₹50,000.00</td></tr>
+<tr><td>NAV</td><td>205.7253</td></tr><tr><td>BANK ACCOUNT</td><td>KOTAK (XXXXXX1690)</td></tr></table>`,
+		"divs": `<style>.nav{color:red}</style><div><p>Hello X</p><div>FUND NAME</div><div>Nippon India Small Cap
+   Fund Direct Growth</div>` +
+			`<div>AMOUNT</div><div>₹50,000.00</div><div>NAV</div><div>205.7253</div><div>BANK ACCOUNT</div></div>`,
+		"nospace": `<span>FUND NAME</span><span>Nippon India Small Cap Fund Direct Growth</span><span>AMOUNT</span><span>₹50,000.00</span><span>NAV</span><span>205.7253</span>`,
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			p := &parsers.GrowwEmailParser{}
+			out, errs := p.ParseEmail(body, "msg1", "Mutual fund: Redemption done", time.Date(2026, 12, 8, 19, 14, 0, 0, time.UTC))
+			if len(errs) > 0 || len(out) != 1 {
+				t.Fatalf("ParseEmail: out=%d errs=%v", len(out), errs)
+			}
+			tx := out[0]
+			if tx.TransactionType != "SELL" || tx.InstrumentName != "Nippon India Small Cap Fund Direct Growth" ||
+				tx.Quantity.String() != "243.043" || tx.Amount.String() != "50000" || tx.TransactionDate.Format("2006-01-02") != "2026-12-08" {
+				t.Errorf("got type=%s name=%q qty=%s amount=%s date=%s", tx.TransactionType, tx.InstrumentName, tx.Quantity, tx.Amount, tx.TransactionDate)
+			}
+		})
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"golang.org/x/net/html"
 
 	"github.com/hemanthakumar97/wealthfolio/internal/domain"
@@ -29,14 +30,26 @@ type GrowwEmailParser struct{}
 // ParseEmail parses the HTML body of a Groww allotment email.
 // receivedAt is used as the transaction date when no date appears in the body.
 func (p *GrowwEmailParser) ParseEmail(htmlBody, messageID, subject string, receivedAt time.Time) ([]NormalizedTransaction, []error) {
-	if !strings.Contains(subject, "Units allocated") {
+	sell := strings.Contains(subject, "Redemption done")
+	if !sell && !strings.Contains(subject, "Units allocated") {
 		return nil, nil
 	}
 
-	records := extractEmailRecords(htmlBody)
+	var records []emailRecord
+	if sell {
+		// Redemption emails aren't laid out as label/value table cells; read the plain text.
+		text := normalizeText(spacedText(htmlBody))
+		if r := redemptionFromText(text); r != nil {
+			records = []emailRecord{*r}
+		} else {
+			return nil, []error{fmt.Errorf("redemption fields not found. Text preview: %.500s", text)}
+		}
+	} else {
+		records = extractEmailRecords(htmlBody)
+	}
 
 	// Fallback to regex if DOM yielded nothing.
-	if len(records) == 0 {
+	if len(records) == 0 && !sell {
 		if r := regexFallback(htmlBody); r != nil {
 			records = []emailRecord{*r}
 		}
@@ -63,6 +76,7 @@ type emailRecord struct {
 	Amount   string
 	Date     string
 	OrderID  string
+	Sell     bool // redemption email: no units in the body, derived from amount ÷ NAV
 }
 
 func (r emailRecord) toNormalized(messageID, subject string, fallbackDate time.Time) (NormalizedTransaction, error) {
@@ -70,14 +84,22 @@ func (r emailRecord) toNormalized(messageID, subject string, fallbackDate time.T
 		return NormalizedTransaction{}, fmt.Errorf("could not find fund name in email")
 	}
 
-	units, err := parseDecimal(r.Units)
-	if err != nil || units.IsZero() {
-		return NormalizedTransaction{}, fmt.Errorf("invalid units %q", r.Units)
-	}
-
 	nav, err := parseDecimal(r.NAV)
 	if err != nil {
 		nav, _ = parseDecimal("0")
+	}
+
+	txType := domain.TxBuy
+	var units decimal.Decimal
+	if r.Sell {
+		txType = domain.TxSell
+		amt, aerr := parseDecimal(r.Amount)
+		if aerr != nil || amt.IsZero() || nav.IsZero() {
+			return NormalizedTransaction{}, fmt.Errorf("redemption needs amount and NAV, got %q / %q", r.Amount, r.NAV)
+		}
+		units = amt.Div(nav).Round(3) // Groww allots/redeems to 3 decimals
+	} else if units, err = parseDecimal(r.Units); err != nil || units.IsZero() {
+		return NormalizedTransaction{}, fmt.Errorf("invalid units %q", r.Units)
 	}
 
 	amount, err := parseDecimal(r.Amount)
@@ -110,7 +132,7 @@ func (r emailRecord) toNormalized(messageID, subject string, fallbackDate time.T
 		InstrumentName:  cleanFundName(r.FundName),
 		AssetType:       domain.AssetTypeMF,
 		TransactionDate: txDate,
-		TransactionType: domain.TxBuy,
+		TransactionType: txType,
 		Quantity:        units,
 		Price:           price,
 		Amount:          amount,
@@ -282,7 +304,9 @@ func cleanNumber(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func cleanFundName(s string) string { return strings.TrimSpace(s) }
+// cleanFundName collapses whitespace (Groww wraps long names across lines) so the
+// exact-name instrument lookup matches.
+func cleanFundName(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // --- regex fallback ----------------------------------------------------------
 
@@ -318,6 +342,49 @@ func regexFallback(body string) *emailRecord {
 		return nil
 	}
 	return r
+}
+
+// reRedemption reads "FUND NAME <name> AMOUNT ₹<amt> NAV <nav>" from the email's plain text,
+// tolerating any (or no) whitespace between the fields.
+var reRedemption = regexp.MustCompile(`(?is)fund\s*name\s*(.+?)\s*amount\s*(?:₹|rs\.?)?\s*([\d,]+(?:\.\d+)?)\s*nav\s*([\d.]+)`)
+
+// normalizeText drops zero-width characters and collapses all whitespace (incl. NBSP) to single spaces.
+func normalizeText(s string) string {
+	s = strings.NewReplacer("\u200b", "", "\u200c", "", "\u200d", "", "\ufeff", "", "\u034f", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func redemptionFromText(text string) *emailRecord {
+	m := reRedemption.FindStringSubmatch(text)
+	if m == nil {
+		return nil
+	}
+	return &emailRecord{FundName: m[1], Amount: cleanNumber(m[2]), NAV: m[3], Sell: true}
+}
+
+// spacedText is like stripTags but separates text nodes with a space (so <br>/<div> breaks
+// don't fuse words) and skips <style>/<script> content.
+func spacedText(s string) string {
+	doc, err := html.Parse(strings.NewReader(s))
+	if err != nil {
+		return s
+	}
+	var sb strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && (n.Data == "style" || n.Data == "script") {
+			return
+		}
+		if n.Type == html.TextNode {
+			sb.WriteString(n.Data)
+			sb.WriteByte(' ')
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return sb.String()
 }
 
 func stripTags(s string) string {

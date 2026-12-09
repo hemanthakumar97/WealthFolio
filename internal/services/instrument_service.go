@@ -86,26 +86,6 @@ func (s *InstrumentService) FindOrCreate(ctx context.Context, spec InstrumentSpe
 		}
 	}
 
-	// MF: fuzzy name match via pg_trgm — catches renamed funds (e.g. fund house renames).
-	// Uses a conservative threshold; logs every match so regressions can be spotted.
-	if spec.AssetType == domain.AssetTypeMF {
-		err = s.pool.QueryRow(ctx,
-			`SELECT id FROM instruments
-			  WHERE asset_type = $2
-			    AND similarity(LOWER(name), LOWER($1)) > 0.55
-			  ORDER BY similarity(LOWER(name), LOWER($1)) DESC
-			  LIMIT 1`,
-			name, spec.AssetType,
-		).Scan(&id)
-		if err == nil {
-			slog.Info("instrument: fuzzy MF name match", "query_name", name, "matched_id", id)
-			return id, false, s.maybePatch(ctx, id, spec)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return 0, false, fmt.Errorf("lookup similarity: %w", err)
-		}
-	}
-
 	// Create new instrument.
 	yahooSymbol := tickerSymbol(name, spec.AssetType)
 	err = s.pool.QueryRow(ctx,

@@ -255,6 +255,7 @@ All `/ai/signal/*` endpoints require AI provider configured via `/api/settings/a
 | GET | `/gmail/connect` | `GmailOAuthHandler.Connect` ([gmail_oauth.go:143](../internal/handlers/gmail_oauth.go)) | **No** | Redirects to Google OAuth consent. 400 if creds not configured |
 | GET | `/gmail/callback` | `GmailOAuthHandler.Callback` ([gmail_oauth.go:159](../internal/handlers/gmail_oauth.go)) | **No** | Google redirects back here. Exchanges code, persists refresh token + Gmail address, then 302 redirects to `${FrontendURL}/settings?tab=integrations&gmail=connected`. State check: must equal `wealthfolio-gmail` |
 | POST | `/gmail/test` | `GmailOAuthHandler.TestRun` ([gmail_oauth.go:41](../internal/handlers/gmail_oauth.go)) | Yes (sits inside the protected group, [router.go:178](../internal/handlers/router.go)) | Dry-run the Gmail watcher — returns what would be imported |
+| POST | `/gmail/sync` | `GmailOAuthHandler.Sync` | Yes | Run the Gmail watcher now (same as the daily cron) and import new emails; blocks until done. 503 if watcher not configured |
 
 > Note: `Connect`/`Callback` are public because Google needs to redirect to `/api/gmail/callback` without a session cookie. State validation provides CSRF protection.
 

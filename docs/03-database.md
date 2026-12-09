@@ -106,6 +106,8 @@ Each file uses goose annotations:
 | 029 | `00029_allocation_prompt.sql`              | Seed the `allocation_suggest` row in `ai_prompts` (editable system prompt for `SignalService.SuggestAllocations`). `ON CONFLICT DO NOTHING`; code falls back to a built-in default if absent. |
 | 030 | `00030_rename_gold_to_metals.sql`          | Rename alloc_category `GOLD` → `METALS` (holds gold + silver): drop/recreate CHECK constraints on `instrument_allocations` + `category_allocations`, migrate rows, and `replace()` GOLD→METALS in the `allocation_suggest` prompt. |
 | 031 | `00031_drop_categories.sql`                | Drop the unused `categories` + `instrument_categories` tables (the `/categories` feature was removed; classification moved to `instrument_allocations.alloc_category`, editable on the Allocations page). |
+| 032 | `00032_groww_redemption_rule.sql`          | Added `subject:Redemption` to the Groww allocation rule (too broad — also matched "Redemption in progress"/OTP emails; reverted by 033). |
+| 033 | `00033_groww_redemption_rule.sql`          | Restore the Groww allocation rule's query and add a dedicated `Groww MF – Redemption (SELL)` rule (`subject:"Redemption done"`, parser `groww_mf`, parsed as SELL). |
 
 > Note: the IDs in this table predate a renumbering; the on-disk files run `00001`–`00016` then `00024`–`00029`. Always use the next sequential on-disk number for new migrations.
 

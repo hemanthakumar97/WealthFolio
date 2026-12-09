@@ -52,6 +52,20 @@ func (h *GmailOAuthHandler) TestRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, results)
 }
 
+// Sync runs the Gmail watcher now (same work as the daily cron) and returns once it finishes.
+// POST /api/gmail/sync
+func (h *GmailOAuthHandler) Sync(w http.ResponseWriter, r *http.Request) {
+	if h.watcher == nil {
+		writeError(w, http.StatusServiceUnavailable, "Gmail watcher is not configured")
+		return
+	}
+	if err := h.watcher.Run(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (h *GmailOAuthHandler) oauthConfig(r *http.Request) *oauth2.Config {
 	// Build redirect URI from the incoming request's host so it works on any port.
 	scheme := "http"

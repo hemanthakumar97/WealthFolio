@@ -488,6 +488,8 @@ Cron-driven Gmail poller that fetches new emails matching DB-defined rules and d
 - `zerodha_contract_note` → find PDF attachment → `ExtractPDFText(bytes, ZERODHA_PAN)` → `zerodhaParser.ParseContractNote(text)` → import.
 - `indmoney_us` → HTML parse → import.
 
+  - Subject `Units allocated` → BUY. Subject `Redemption done` → SELL: the email has no units/date/order id, so units = amount ÷ NAV (3 dp) and the date is the email receive date.
+- **Instrument matching is exact only** (`InstrumentService.FindOrCreate`: ISIN, then case-insensitive name + asset type, US ticker → `yahoo_symbol`). The old `pg_trgm` fuzzy MF fallback was removed — it mapped "Bandhan Small Cap Fund Direct Growth" onto Quant Small Cap. An unknown fund name now creates a new instrument (set its AMFI code in the UI).
 ### Quirks / gotchas
 - **DB token overrides env token** (`gmail_watcher.go:131-139`). UI-configured tokens always win.
 - Client ID/Secret are required in `app_settings` (`gmail_watcher.go:145-150`) — the env-only flow does not work.
